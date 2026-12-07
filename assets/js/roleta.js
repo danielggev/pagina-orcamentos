@@ -667,12 +667,20 @@
     var nav = window.performance && performance.getEntriesByType
       ? performance.getEntriesByType('navigation')[0] : null;
     var reload = !!nav && nav.type === 'reload';
+    // Só conta como "próxima página" quem chegou CLICANDO dentro do próprio site.
+    // Entrar de fora (link do WhatsApp, Google, endereço digitado, aba restaurada)
+    // recomeça a contagem: é a 1ª página de uma visita nova.
+    var interna = false;
+    try {
+      var ref = document.referrer ? new URL(document.referrer) : null;
+      interna = !!ref && ref.origin === window.location.origin &&
+        (ref.pathname + ref.search) !== (window.location.pathname + window.location.search);
+    } catch (e) { interna = false; }
     try {
       var n = parseInt(window.sessionStorage.getItem(PAGES_KEY), 10) || 0;
-      if (!reload || n === 0) {
-        n += 1;
-        window.sessionStorage.setItem(PAGES_KEY, String(n));
-      }
+      if (reload && n > 0) return n;   // recarregar não muda a contagem
+      n = interna && n > 0 ? n + 1 : 1;
+      window.sessionStorage.setItem(PAGES_KEY, String(n));
       return n;
     } catch (e) {
       return 1; // sem sessionStorage: trata como 1ª página
@@ -709,12 +717,22 @@
     }
 
     if (g.rolagemPercent > 0) {
+      // Só vale rolagem feita pela pessoa (dedo, roda do mouse, teclado). O navegador do
+      // celular devolve a posição antiga ao voltar/recarregar a página: isso não conta.
+      var mexeu = false;
+      var marcaMexeu = function () { mexeu = true; };
+      var INPUTS = ['touchstart', 'wheel', 'keydown', 'pointerdown'];
+      INPUTS.forEach(function (ev) { window.addEventListener(ev, marcaMexeu, { passive: true, capture: true }); });
       var onScroll = function () {
+        if (!mexeu) return;
         var max = document.documentElement.scrollHeight - window.innerHeight;
         if (max > 0 && (window.scrollY / max) * 100 >= g.rolagemPercent) open();
       };
       window.addEventListener('scroll', onScroll, { passive: true });
-      cleanups.push(function () { window.removeEventListener('scroll', onScroll); });
+      cleanups.push(function () {
+        window.removeEventListener('scroll', onScroll);
+        INPUTS.forEach(function (ev) { window.removeEventListener(ev, marcaMexeu, { capture: true }); });
+      });
     }
 
     if (g.exitIntentDesktop) {
